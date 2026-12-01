@@ -204,11 +204,16 @@ class SessionOverlay(QWidget):
         self._drag_pos = None
 
     def _show_overlap_alarm(self, now_sast: datetime):
-        trigger_sound()
-        self._alarm_dialog = OverlapAlarmDialog(now_sast, self)
-        self._alarm_dialog.show()
-        self._alarm_dialog.raise_()
-        self._alarm_dialog.activateWindow()
+            trigger_sound()
+            if self._alarm_dialog is not None:
+                self._alarm_dialog.close()
+            dialog = OverlapAlarmDialog(now_sast, self)
+            dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+            dialog.finished.connect(lambda _code: setattr(self, "_alarm_dialog", None))
+            self._alarm_dialog = dialog
+            dialog.show()
+            dialog.raise_()
+            dialog.activateWindow()
 
     def _update_clock(self):
         now = datetime.now(SAST)
@@ -253,6 +258,7 @@ class SessionOverlay(QWidget):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     app.setStyleSheet(STYLESHEET)
     win = SessionOverlay()
     win.show()
