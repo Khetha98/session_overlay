@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+import random
 import subprocess
 import sys
 from zoneinfo import ZoneInfo
@@ -21,6 +22,32 @@ NY = ZoneInfo("America/New_York")
 OVERLAP_START_SAST = time(15, 0)
 OVERLAP_END_SAST = time(19, 0)
 CANDLE_SECONDS = 120  # M2 = 120s
+
+# 2026 South African & Major Financial Holidays (YYYY-MM-DD)
+SA_PUBLIC_HOLIDAYS_2026 = {
+    "2026-01-01": "New Year's Day",
+    "2026-03-21": "Human Rights Day",
+    "2026-04-03": "Good Friday",
+    "2026-04-06": "Family Day",
+    "2026-04-27": "Freedom Day",
+    "2026-05-01": "Workers' Day",
+    "2026-06-16": "Youth Day",
+    "2026-08-09": "National Women's Day",
+    "2026-08-10": "Women's Day Observed",
+    "2026-09-24": "Heritage Day",
+    "2026-12-16": "Day of Reconciliation",
+    "2026-12-25": "Christmas Day",
+    "2026-12-26": "Day of Goodwill",
+}
+
+STUDY_MOTIVATIONS = [
+    "“Slow is the new fast. Value dull and boring consistency over chaotic excitement.”",
+    "“Markets are closed today. Use this time to refine M2 EA logic, clean up logs, and review backtest MFE/MAE distributions.”",
+    "“Automated trading is superior when paired with human discretionary oversight. Master the strategy while the charts are still.”",
+    "“The best traders sharpen their edge off-hours. Review your Oliver Velez Elephant Bar, 180s, and Tail Bar triggers today.”",
+    "“Consistently profitable traders treat weekends like a laboratory: analyze, tune, backtest, and prepare for Monday.”",
+    "“Patience in setup identification beats impulse in execution every single time.”",
+]
 
 STYLESHEET = """
 QWidget#OverlayPanel {
@@ -62,6 +89,15 @@ QLabel#WindowBadge[active="false"] {
     font-family: "JetBrains Mono", "Consolas", monospace;
     font-size: 11px;
 }
+QLabel#WindowBadge[off="true"] {
+    color: #e0e7ff;
+    background-color: #4338ca;
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 11px;
+    font-weight: bold;
+}
 QPushButton#CloseBtn {
     background-color: transparent;
     color: #94a3b8;
@@ -75,6 +111,11 @@ QPushButton#CloseBtn:hover {
 QDialog#AlarmDialog {
     background-color: #111827;
     border: 2px solid #10b981;
+    border-radius: 10px;
+}
+QDialog#StudyDialog {
+    background-color: #0f172a;
+    border: 2px solid #6366f1;
     border-radius: 10px;
 }
 """
@@ -128,6 +169,45 @@ class OverlapAlarmDialog(QDialog):
         layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignRight)
 
 
+class HolidayStudyDialog(QDialog):
+    def __init__(self, reason: str, motivation: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("StudyDialog")
+        self.setWindowTitle("Market Closed — Study & Strategy Time")
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Dialog
+        )
+        self.resize(400, 210)
+
+        layout = QVBoxLayout(self)
+        title = QLabel(f"MARKET CLOSED ({reason.upper()})")
+        title.setStyleSheet("color: #818cf8; font-size: 14px; font-weight: bold;")
+
+        sub = QLabel("No M2 Execution Today — Time to Refine & Backtest")
+        sub.setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: bold;")
+
+        quote = QLabel(motivation)
+        quote.setWordWrap(True)
+        quote.setStyleSheet(
+            "color: #f1f5f9; font-size: 12px; font-style: italic; "
+            "background-color: #1e293b; padding: 10px; border-radius: 6px;"
+        )
+
+        btn = QPushButton("Got It — Let's Study!")
+        btn.setStyleSheet(
+            "background-color: #6366f1; color: #ffffff; font-weight: bold; "
+            "padding: 6px 14px; border-radius: 6px;"
+        )
+        btn.clicked.connect(self.accept)
+
+        layout.addWidget(title)
+        layout.addWidget(sub)
+        layout.addWidget(quote)
+        layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignRight)
+
+
 class SessionOverlay(QWidget):
     def __init__(self):
         super().__init__()
@@ -141,7 +221,8 @@ class SessionOverlay(QWidget):
 
         self._drag_pos: QPoint | None = None
         self._alerted_date = None
-        self._alarm_dialog: OverlapAlarmDialog | None = None
+        self._holiday_alerted_date = None
+        self._alarm_dialog: QDialog | None = None
 
         self._build_ui()
         self.move(1180, 90)
@@ -204,21 +285,61 @@ class SessionOverlay(QWidget):
         self._drag_pos = None
 
     def _show_overlap_alarm(self, now_sast: datetime):
-            trigger_sound()
-            if self._alarm_dialog is not None:
-                self._alarm_dialog.close()
-            dialog = OverlapAlarmDialog(now_sast, self)
-            dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-            dialog.finished.connect(lambda _code: setattr(self, "_alarm_dialog", None))
-            self._alarm_dialog = dialog
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
+        trigger_sound()
+        if self._alarm_dialog is not None:
+            self._alarm_dialog.close()
+        dialog = OverlapAlarmDialog(now_sast, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.finished.connect(lambda _code: setattr(self, "_alarm_dialog", None))
+        self._alarm_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _show_holiday_popup(self, reason: str):
+        if self._alarm_dialog is not None:
+            self._alarm_dialog.close()
+        quote = random.choice(STUDY_MOTIVATIONS)
+        dialog = HolidayStudyDialog(reason, quote, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.finished.connect(lambda _code: setattr(self, "_alarm_dialog", None))
+        self._alarm_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _update_clock(self):
         now = datetime.now(SAST)
         today = now.date()
+        date_str = today.strftime("%Y-%m-%d")
 
+        # 1. Check Weekend or Public Holiday
+        is_weekend = now.weekday() in (5, 6)  # 5=Saturday, 6=Sunday
+        holiday_name = SA_PUBLIC_HOLIDAYS_2026.get(date_str, None)
+
+        if is_weekend or holiday_name:
+            reason = holiday_name if holiday_name else ("Weekend (Saturday)" if now.weekday() == 5 else "Weekend (Sunday)")
+
+            # Trigger non-trading study popup once per day
+            if self._holiday_alerted_date != today:
+                self._holiday_alerted_date = today
+                self._show_holiday_popup(reason)
+
+            self.clock_label.setText(f"SAST {now.strftime('%H:%M:%S')}  |  {now.strftime('%A, %d %b')}")
+            self.status_label.setText(f"MARKET CLOSED — {reason.upper()}")
+            self.status_label.setStyleSheet("color: #818cf8; font-family: monospace; font-size: 11px; font-weight: bold;")
+
+            self.window_badge.setText("OFF-HOURS — TIME TO STUDY & OPTIMIZE EA")
+            self.window_badge.setProperty("active", False)
+            self.window_badge.setProperty("off", True)
+            self.window_badge.style().unpolish(self.window_badge)
+            self.window_badge.style().polish(self.window_badge)
+            return
+
+        # Reset off-hours badge property for normal trading days
+        self.window_badge.setProperty("off", False)
+
+        # 2. Normal Trading Day Logic
         start_dt = datetime.combine(today, OVERLAP_START_SAST, tzinfo=SAST)
         end_dt = datetime.combine(today, OVERLAP_END_SAST, tzinfo=SAST)
         if end_dt <= start_dt:
@@ -250,6 +371,7 @@ class SessionOverlay(QWidget):
             self.status_label.setText("Overlap finished for today")
             self.status_label.setStyleSheet("color: #94a3b8; font-family: monospace; font-size: 11px;")
 
+        self.window_badge.setText("M2 ENTRY 01:45-01:50")
         if self.window_badge.property("active") != in_window:
             self.window_badge.setProperty("active", in_window)
             self.window_badge.style().unpolish(self.window_badge)
